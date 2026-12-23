@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Umang &amp; Nandini · Wedding photos</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Jost:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<img class="logo" src="logo.png" alt="U and N monogram">
+<h1>Umang &amp; Nandini</h1>
+<p>Share your photos from our wedding</p>
+
+<form id="login">
+<input id="name" placeholder="Your name" autocomplete="name" required maxlength="40">
+<input id="phone" type="tel" placeholder="Phone number" autocomplete="tel" required>
+<button class="main">Continue</button>
+</form>
+
+<section id="home" hidden>
+<ul class="events" id="list"></ul>
+<button id="logout">Not you? Sign out</button>
+</section>
+
+<section id="album" hidden>
+<button id="back">All functions</button>
+<h2 id="title"></h2>
+<p id="quota"></p>
+<div class="row">
+<label class="pick">Take a photo<input type="file" accept="image/*" capture="environment"></label>
+<label class="pick">Choose photos<input type="file" accept="image/*" multiple></label>
+</div>
+<p id="msg" role="status"></p>
+<div class="grid" id="photos"></div>
+</section>
+</main>
+<script src="config.js"></script>
+<script>
+let user = null, current = null, left = 0, busy = false;
+try { user = JSON.parse(localStorage.getItem("guest")); } catch (e) {}
+
+function show(id) { ["login","home","album"].forEach(s => $(s).hidden = s !== id); }
+$("login").onsubmit = e => {
+  e.preventDefault();
+  const phone = $("phone").value.replace(/\D/g, "");
+  if (phone.length < 10) return alert("Enter your phone number with at least 10 digits.");
+  user = { name: $("name").value.trim(), phone };
+  try { localStorage.setItem("guest", JSON.stringify(user)); } catch (e) {}
+  show("home");
+};
+$("logout").onclick = () => { try { localStorage.removeItem("guest"); } catch (e) {} location.reload(); };
+$("back").onclick = () => { if (!busy) show("home"); };
+$("list").append(...EVENTS.map(ev => el("li", {}, el("button", { onclick: () => open_(ev) }, ev[1], el("small", { textContent: ev[2] })))));
+
+function pickers() { document.querySelectorAll(".pick").forEach(p => p.classList.toggle("off", busy || left <= 0)); }
+function quota() { $("quota").textContent = left > 0 ? "You can add " + left + " more photos here" : "You've reached your limit for this function"; pickers(); }
+
+async function open_(ev) {
+  current = ev; left = 0;
+  show("album"); pickers();
+  $("title").textContent = ev[1];
+  $("quota").textContent = ""; $("msg").textContent = "Loading photos…"; $("photos").replaceChildren();
+  try {
+    const res = await api({ action: "list", event: ev[0], phone: user.phone });
+    if (current !== ev) return;
+    left = res.left; quota();
+    $("photos").replaceChildren(...res.photos.map(p => photo(p)));
+    $("msg").textContent = res.photos.length ? "" : "No photos yet. Add the first one.";
+  } catch (e) { $("msg").textContent = e.message; }
+}
+
+const read = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1]); r.onerror = no; r.readAsDataURL(f); });
+
+document.querySelectorAll("input[type=file]").forEach(input => input.onchange = async () => {
+  const all = [...input.files], files = all.slice(0, left), ev = current;
+  input.value = "";
+  if (!files.length) return;
+  busy = true; pickers();
+  let done = 0, error = "";
+  for (const [i, f] of files.entries()) {
+    $("msg").textContent = "Uploading " + (i + 1) + " of " + files.length + ". Keep this page open.";
+    try {
+      if (f.size > 20e6) throw new Error("Photos must be under 20 MB.");
+      const res = await api({ action: "upload", event: ev[0], name: user.name, phone: user.phone, type: f.type, file: await read(f) });
+      left = res.left; done++;
+      $("photos").prepend(photo({ id: res.id, name: user.name }));
+    } catch (e) { error = e.message; }
+  }
+  busy = false; quota();
+  $("msg").textContent = done + " uploaded." + (all.length > files.length ? " Extra photos were over your limit." : "") + (error ? " " + (files.length - done) + " failed: " + error : "");
+});
+
+show(user ? "home" : "login");
+</script>
+</body>
+</html>

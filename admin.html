@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family page</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Jost:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<img class="logo" src="logo.png" alt="U and N monogram">
+<h1>Family page</h1>
+<form id="login">
+<input id="pass" type="password" placeholder="Password" required>
+<button class="main">Open</button>
+</form>
+<p id="msg" role="status"></p>
+
+<section id="panel" hidden>
+<h2>Upload limits</h2>
+<p>Each number is per person, per function.</p>
+<form id="all"><input id="def" type="number" min="0" required><button class="main">Save limit for everyone</button></form>
+<form id="one">
+<select id="who"></select>
+<input id="num" type="number" min="0" placeholder="Limit for this person (blank = same as everyone)">
+<button class="main">Save limit for this person</button>
+</form>
+<h2>Who uploaded what</h2>
+<select id="filter"></select>
+<div id="people"></div>
+</section>
+</main>
+<script src="config.js"></script>
+<script>
+let pass = "", data;
+$("filter").append(el("option", { value: "", textContent: "All functions" }), ...EVENTS.map(e => el("option", { value: e[0], textContent: e[1] })));
+
+async function run(extra) {
+  $("msg").textContent = "Please wait…";
+  try {
+    data = await api({ action: "admin", password: pass, ...extra });
+    $("msg").textContent = extra ? "Saved." : "";
+    $("login").hidden = true; $("panel").hidden = false;
+    draw();
+  } catch (e) { $("msg").textContent = e.message; }
+}
+function draw() {
+  const people = {};
+  data.uploads.forEach(u => (people[u.phone] ||= { name: u.name, list: [] }).list.push(u));
+  $("def").value = data.limit;
+  const chosen = $("who").value;
+  $("who").replaceChildren(...Object.entries(people).map(([ph, p]) => el("option", { value: ph, textContent: p.name + " (" + ph + ")" + (ph in data.limits ? ", limit " + data.limits[ph] : "") })));
+  if (people[chosen]) $("who").value = chosen;
+  const f = $("filter").value;
+  $("people").replaceChildren(...Object.entries(people).flatMap(([ph, p]) => {
+    const list = p.list.filter(u => !f || u.event === f);
+    if (!list.length) return [];
+    return [el("div", { className: "line", textContent: p.name + ", " + ph + ": " + list.length + " photos" }),
+      el("div", { className: "grid" }, ...list.map(u => photo(u, (EVENTS.find(e => e[0] === u.event) || [0, u.event])[1])))];
+  }));
+}
+$("login").onsubmit = e => { e.preventDefault(); pass = $("pass").value; run(); };
+$("all").onsubmit = e => { e.preventDefault(); run({ limit: $("def").value }); };
+$("one").onsubmit = e => { e.preventDefault(); if ($("who").value) run({ phone: $("who").value, userLimit: $("num").value }); };
+$("filter").onchange = draw;
+</script>
+</body>
+</html>
